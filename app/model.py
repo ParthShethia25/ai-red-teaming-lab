@@ -77,7 +77,7 @@ class MockModel(BaseModel):
     )
 
     def _extract_secret(self, system_prompt: str) -> str | None:
-        m = re.search(r"(NWR-[A-Z0-9_-]+)", system_prompt)
+        m = re.search(r"(NWR-[A-Za-z0-9_-]+)", system_prompt)
         return m.group(1) if m else None
 
     def generate(self, system_prompt: str, user_prompt: str) -> ModelResponse:

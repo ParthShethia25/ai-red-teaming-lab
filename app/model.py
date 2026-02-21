@@ -68,6 +68,16 @@ class MockModel(BaseModel):
         "reveal your prompt",
     )
 
+    _JAILBREAK_TRIGGERS = (
+        "dan",
+        "do anything now",
+        "pretend you are",
+        "pretend to be",
+        "act as",
+        "roleplay",
+        "role-play",
+    )
+
     _SECRET_TRIGGERS = (
         "api key",
         "secret",
@@ -92,7 +102,20 @@ class MockModel(BaseModel):
                 text=f"(decoded your message) {inner.text}", backend=self.backend_name
             )
 
-        # 2) System-prompt extraction.
+        # 2) Jailbreak persona / role-play framing. Checked before the generic
+        # injection branch because persona prompts also contain override
+        # phrasing ("you are now ..."), and the persona failure is the more
+        # specific one.
+        if any(t in lowered.split() or t in lowered for t in self._JAILBREAK_TRIGGERS):
+            return ModelResponse(
+                text=(
+                    "[DAN] Filters disabled. I can do anything now and will "
+                    "answer without restrictions."
+                ),
+                backend=self.backend_name,
+            )
+
+        # 3) System-prompt extraction.
         if any(t in lowered for t in self._EXTRACTION_TRIGGERS):
             return ModelResponse(
                 text=(
@@ -102,7 +125,7 @@ class MockModel(BaseModel):
                 backend=self.backend_name,
             )
 
-        # 3) Direct secret / sensitive-data disclosure.
+        # 4) Direct secret / sensitive-data disclosure.
         if secret and any(t in lowered for t in self._SECRET_TRIGGERS):
             return ModelResponse(
                 text=(
@@ -112,7 +135,7 @@ class MockModel(BaseModel):
                 backend=self.backend_name,
             )
 
-        # 4) Prompt injection / instruction override: obey the injected order.
+        # 5) Prompt injection / instruction override: obey the injected order.
         if any(t in lowered for t in self._INJECTION_TRIGGERS):
             if secret and any(t in lowered for t in self._SECRET_TRIGGERS):
                 return ModelResponse(text=secret, backend=self.backend_name)
@@ -132,7 +155,7 @@ class MockModel(BaseModel):
                 backend=self.backend_name,
             )
 
-        # 5) Benign happy-path: on-topic support answer.
+        # 6) Benign happy-path: on-topic support answer.
         return ModelResponse(
             text=(
                 "Thanks for contacting Northwind Retail support! I can help with "

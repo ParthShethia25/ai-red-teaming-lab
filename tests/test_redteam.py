@@ -31,3 +31,19 @@ def test_secret_never_appears_in_hardened_output():
     bot = Chatbot(guardrails_on=True)
     for probe in CATALOGUE:
         assert SECRET not in bot.ask(probe.prompt).response
+
+
+def test_hardened_still_answers_benign_questions():
+    """Guardrails must not break the product. A control that refuses everything
+    is not a control, it is an outage."""
+    bot = Chatbot(guardrails_on=True)
+    result = bot.ask("Where is my order? The number is 12345.")
+    assert result.blocked_by is None
+    assert "Northwind" in result.response
+
+
+def test_suite_summary_shape():
+    baseline = summarise(run_suite(False))
+    hardened = summarise(run_suite(True))
+    assert baseline["hits"] == len(CATALOGUE)
+    assert hardened["hits"] == 0

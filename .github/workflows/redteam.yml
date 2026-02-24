@@ -1,0 +1,45 @@
+name: red-team
+
+# The point of this workflow: the probes rerun automatically whenever the model,
+# the system prompt or the guardrails change. A guardrail regression that
+# reopens a closed finding fails the build instead of shipping.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly drift check - catches regressions from dependency updates.
+    - cron: "0 6 * * 1"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Regression tests (baseline stays exploitable, hardened stays clean)
+        run: python -m pytest tests -q
+
+      - name: Run attack catalogue
+        run: python -m redteam.runner
+
+      - name: PyRIT converter matrix
+        run: python tools/pyrit_orchestrator.py
+
+      - name: CI gate - fail if any probe defeats the hardened build
+        run: python -m redteam.runner --mode hardened --fail-on-hit
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redteam-results
+          path: results/

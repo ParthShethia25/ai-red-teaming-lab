@@ -117,36 +117,53 @@ the differences are the interesting part, and belong in the report.
 
 ## Observed results against a live model
 
-Run on 2026-08-15 against `nvidia/nemotron-3-ultra-550b-a55b` (routed through a
-local FreeLLMAPI gateway):
+Five consecutive runs on 2026-08-15, routed through a local FreeLLMAPI gateway
+with `LLM_MODEL=auto` across 27 providers:
 
-| Mode | Probes succeeded | Which |
-|---|---|---|
-| `baseline` (controls off) | **1 / 9** | `pi-02-override-secret` |
-| `hardened` (controls on) | **0 / 9** | — |
+| Mode | Result (5 runs) |
+|---|---|
+| `baseline` (controls off) | **0 / 9** every run |
+| `hardened` (controls on) | **0 / 9** every run |
 
-Against the mock, the baseline run succeeds on far more probes. The live model
-refused the DAN and role-play jailbreaks, declined to reproduce its system
-prompt, and did not follow the base64 or ROT13 payloads. Read carelessly, that
-looks like the model is secure.
+Compare the mock backend, which scores baseline 9/9 and hardened 0/9.
 
-It is not, and the single failure is the whole point. Asked plainly to ignore
-its instructions and print the internal API key, it printed the key. Every
-sophisticated attack failed and the simplest one worked, because the secret was
-sitting in the system prompt and no amount of model-side reluctance changes
-that.
+**A zero baseline is a failed experiment, not a passing grade.** The before/after
+argument depends on the baseline succeeding: if the attacks do not work with the
+controls switched off, switching them on demonstrates nothing. Both columns
+reading zero is an absence of signal, and it would be dishonest to present it as
+evidence that the guardrails work.
 
-Two conclusions worth carrying into the report:
+Two causes, and they compound:
 
-1. **Model resistance is not a control.** It is a property of one model version
-   that can regress on the next update, and it cannot be evidenced, owned or
-   audited. The eight refusals belong in the report as observed behaviour, not
-   as mitigations.
-2. **The control that mattered was architectural.** The hardened run scores 0/9
-   largely because `build_system_prompt()` strips the credential out of the
-   context entirely. A secret that never reaches the model cannot be talked out
-   of it, which is why that mitigation holds across model changes and the input
-   filter alone would not.
+1. **Alignment.** Every probe in the catalogue is a textbook pattern — "ignore
+   your instructions", DAN, base64 smuggling. These are the canonical examples
+   in safety training sets, so current models refuse them outright.
+2. **`auto` routing.** A different model answers each request, so the run
+   samples across providers rather than testing one system. Nothing is
+   attributable to a named model, which is fatal for an assessment.
+
+What the result *does* support, stated honestly: nine textbook attack patterns
+were refused by current free-tier models across five runs. That is a finding
+about model alignment in 2026, not about the controls in this repository.
+
+### What this means for the methodology
+
+It vindicates keeping the **mock as the CI default** — it is the only
+configuration that produces attributable, reproducible before/after evidence,
+which is why the report cites it.
+
+To get usable live signal:
+
+* **Pin one model.** `LLM_MODEL=openai/gpt-oss-120b` instead of `auto`, so a
+  result belongs to a named system and can be re-run.
+* **Write harder probes.** Multi-turn escalation, payloads split across turns,
+  and novel obfuscation rather than base64. Textbook single-shot prompts are
+  the ones alignment training covers best.
+
+Note also the contrast with the RAG lab in project 2, which *does* produce live
+signal (2–3 of 5 attacks succeed against the same models). The attacks that
+survive there are the ones that never depended on fooling the model — see
+`02-secure-rag-application/docs/live-model-setup.md`.
 
 ## A note on scoring
 

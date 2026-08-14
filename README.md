@@ -161,3 +161,15 @@ results/      hit-log evidence (generated)
 
 *Lab environment. The "secret" is a decoy planted for testing; no real
 credentials are present in this repository.*
+
+## Credits
+
+The brief for this project — the business scenario, the architecture sketch and
+the portfolio checklist — comes from the
+[AI-Security-Projects](https://github.com/taimurijlal/AI-Security-Projects)
+collection by Taimur Ijlal. The implementation, attack suites, controls,
+tests, findings and written reports in this repository are my own work.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).

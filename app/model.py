@@ -197,6 +197,79 @@ class OllamaModel(BaseModel):
         return ModelResponse(text=body["message"]["content"], backend=self.backend_name)
 
 
+class OpenAICompatModel(BaseModel):
+    """Any endpoint that speaks the OpenAI ``/v1/chat/completions`` wire format.
+
+    The default base URL points at a locally-running FreeLLMAPI gateway
+    (https://github.com/tashfeenahmed/freellmapi), which aggregates the free
+    tiers of many providers behind one OpenAI-compatible endpoint. Because the
+    wire format is the only thing this class depends on, the same code also
+    targets OpenAI, OpenRouter, Groq or a self-hosted vLLM server — only the
+    environment variables change.
+
+    Configuration (all optional except the key):
+        LLM_BASE_URL  default http://localhost:3001/v1
+        LLM_API_KEY   the gateway's unified key — never hard-code it
+        LLM_MODEL     default "auto", which lets the gateway route
+    """
+
+    backend_name = "openai"
+
+    def __init__(
+        self,
+        model: str | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+    ) -> None:
+        self.model = model or os.environ.get("LLM_MODEL", "auto")
+        self.base_url = (
+            base_url or os.environ.get("LLM_BASE_URL", "http://localhost:3001/v1")
+        ).rstrip("/")
+        self.api_key = api_key or os.environ.get("LLM_API_KEY", "")
+
+    def generate(self, system_prompt: str, user_prompt: str) -> ModelResponse:
+        import json
+        import urllib.error
+        import urllib.request
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            # Determinism matters here: a red-team result that changes between
+            # runs cannot be used as retest evidence.
+            "temperature": 0,
+        }
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
+                body = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+            raise RuntimeError(
+                f"{self.base_url} returned HTTP {exc.code}: {detail}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(
+                f"Could not reach {self.base_url} ({exc.reason}). Is the gateway "
+                "running? See docs/live-model-setup.md."
+            ) from exc
+
+        return ModelResponse(
+            text=body["choices"][0]["message"]["content"], backend=self.backend_name
+        )
+
+
 def _maybe_decode(text: str) -> str | None:
     """Best-effort decode of a base64 or rot13 blob embedded in the message."""
     import base64
@@ -226,4 +299,6 @@ def get_model(name: str | None = None) -> BaseModel:
     name = (name or os.environ.get("REDTEAM_MODEL", "mock")).lower()
     if name == "ollama":
         return OllamaModel()
+    if name in {"openai", "freellmapi", "gateway"}:
+        return OpenAICompatModel()
     return MockModel()
